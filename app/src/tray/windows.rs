@@ -405,11 +405,31 @@ unsafe extern "system" fn callback(
             native.apply();
         } else if message == WM_SETTINGCHANGE {
             native.request();
-        } else if message == WM_CLOSE && native.hides_close() {
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
+        } else if message == WM_CLOSE && !native.exiting.get() {
+            let choice = unsafe {
+                MessageBoxW(
+                    Some(hwnd),
+                    w!("Deseja minimizar o Cloud Cord para a bandeja do sistema ou encerrar o programa?\n\n• Sim: Minimizar para a bandeja\n• Não: Encerrar o Cloud Cord\n• Cancelar: Continuar aberto"),
+                    w!("Fechar Cloud Cord"),
+                    MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON1,
+                )
+            };
+            match choice {
+                IDYES => {
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    }
+                    return LRESULT(0);
+                }
+                IDNO => {
+                    native.exiting.set(true);
+                    let _ = native.sender.send(Update::Tray(Action::Quit));
+                    return LRESULT(0);
+                }
+                _ => {
+                    return LRESULT(0);
+                }
             }
-            return LRESULT(0);
         } else if message == callback_message() && (lparam.0 as u32 >> 16) == ICON_ID {
             match lparam.0 as u32 & 0xffff {
                 NIN_SELECT | KEY_SELECT => native.show(),
