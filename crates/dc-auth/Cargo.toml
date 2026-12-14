@@ -1,0 +1,40 @@
+[package]
+name = "dc-auth"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+dc-http.workspace = true
+dc-proto.workspace = true
+futures-util.workspace = true
+qrcode = { version = "0.14", default-features = false }
+rand.workspace = true
+reqwest.workspace = true
+wreq.workspace = true
+rsa = { version = "0.9", default-features = false, features = ["std", "sha2"] }
+rsa_rand = { package = "rand_core", version = "0.6", features = ["getrandom"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The Secret Service client gpui's Linux platform builds with (vendor/zed Cargo.toml), at the same revision and features.
+oo7 = { git = "https://github.com/zed-industries/oo7", rev = "731c1215edb6905876c6137ab300428c7b8d7c13", default-features = false, features = ["async-std", "native_crypto"] }
+futures-lite = "2"
+aes-gcm.workspace = true
+
+[dev-dependencies]
+dc-webauthn.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

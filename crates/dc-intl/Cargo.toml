@@ -1,0 +1,19 @@
+[package]
+name = "dc-intl"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fixed_decimal.workspace = true
+icu_decimal.workspace = true
+icu_locale_core.workspace = true
+icu_plurals.workspace = true
+icu_provider.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+tracing.workspace = true
+
+[build-dependencies]
+zstd.workspace = true

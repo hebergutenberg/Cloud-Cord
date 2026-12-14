@@ -1,0 +1,85 @@
+[package]
+name = "dc-media"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# Camera and screen capture, H.264 encoding and decoding, and system-audio capture. No network and no Discord code.
+# Adapted from Serein's discord-voice and platform crates (MIT OR Apache-2.0). The OS calls live
+# in the `#![allow(unsafe_code)]` modules under camera/, screen/, encode/, decode/ and gpu.rs, so everything else stays safe.
+
+[features]
+# Simulated devices for the call simulator (crates/dc-callsim): test pictures instead of cameras and screens.
+sim = []
+
+[dependencies]
+openh264.workspace = true
+rav1d.workspace = true
+rtrb.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zune-jpeg = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Metadata",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Security_Authorization_AppCapabilityAccess",
+    "System",
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Media_Audio",
+    "Win32_Media_DirectShow",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Screen sharing: the ScreenCast portal over the zbus gpui_linux already links (async-io runtime), and GStreamer's
+# pipewiresrc for the approved stream (`screen/portal.rs`, `screen/capture_linux.rs`).
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+async-io = "2"
+futures-lite = "2"
+futures-util.workspace = true
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
+# Per-application screen share audio through the pulse server (`screen/audio_linux.rs`); links the system libpulse.
+libpulse-sys = "1.23"
+# V4L2 camera capture (`camera/linux.rs`).
+libc = "0.2"
+# Application icons on the Go Live picker's cards (`screen/enumerate_linux.rs`).
+png = "0.17"
+
+[dev-dependencies]
+# PNG crops of the quality measurement (`src/quality.rs`).
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[lints.rust]
+unsafe_code = "deny"

@@ -1,0 +1,27 @@
+[package]
+name = "dc-webhost"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# A share of the screen hears the web view's browser process (`screen::EmbeddedProcess`).
+dc-media.workspace = true
+# The system webview (WebView2), pinned exactly: a child surface of the app window for web-only content. Elsewhere the
+# crate builds without one and makes no surface.
+wry = "=0.57.1"
+# The same as wry's: the player's picture of itself (`CapturePreview`).
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_HiDpi", "Win32_UI_Accessibility", "Win32_System_Threading", "Win32_Security"] }
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

@@ -1,0 +1,18 @@
+# Overlay states for `cargo xtask drift capture --manifest tests/drift/overlay.txt --no-scenarios`: each line opens
+# the overlay over the made-up game on the hidden desktop and writes the overlay window's frame with
+# `overlay shot @overlay/<state>`. No official golden exists for these, so the frames are checked structurally only.
+overlay-voice-icons | wait 4000; overlay demo; wait 1500; overlay rows mute live localmute+mute video+videooff watch servermute+serverdeaf deaf; wait 1000; settle 2000; overlay shot @overlay/voice-icons
+overlay-welcome-icon | wait 4000; overlay demo; overlay icon app/assets/branding/gravecord/app/gravecord_256.png; wait 2500; settle 1500; overlay shot @overlay/welcome-icon
+overlay-clips-reminder | wait 4000; overlay demo; wait 10000; overlay notify clipsreminder; wait 800; settle 1500; overlay shot @overlay/clips-reminder
+overlay-clips-saving | wait 4000; overlay demo; wait 10000; overlay notify clips; wait 800; settle 1500; overlay shot @overlay/clips-saving
+overlay-clips-error | wait 4000; overlay demo; wait 10000; overlay notify cliperror; wait 800; settle 1500; overlay shot @overlay/clips-error
+overlay-welcome-buttons | wait 4000; overlay demo; overlay icon app/assets/branding/gravecord/app/gravecord_256.png; wait 10000; overlay notify welcomeall; wait 800; settle 1500; overlay shot @overlay/welcome-buttons
+overlay-activity-join | wait 4000; overlay demo; wait 10000; overlay notify invite; wait 800; settle 1500; overlay shot @overlay/activity-join
+overlay-activity-join-request | wait 4000; overlay demo; wait 10000; overlay notify joinrequest; wait 800; settle 1500; overlay shot @overlay/activity-join-request
+overlay-activity-stream-request | wait 4000; overlay demo; wait 10000; overlay notify streamrequest; wait 800; settle 1500; overlay shot @overlay/activity-stream-request
+overlay-user-joining | wait 4000; overlay demo; wait 10000; overlay notify join; wait 800; settle 1500; overlay shot @overlay/user-joining
+overlay-now-playing | wait 4000; overlay demo; overlay icon app/assets/branding/gravecord/app/gravecord_256.png; wait 10000; overlay notify playing; wait 800; settle 1500; overlay shot @overlay/now-playing
+overlay-text-hint | wait 4000; overlay demo; wait 10000; overlay notify text; wait 800; settle 1500; overlay shot @overlay/text-hint
+overlay-inline-reply | wait 4000; overlay demo; wait 10000; overlay notify reply; wait 800; overlay toggle; wait 800; settle 1500; overlay shot @overlay/inline-reply
+overlay-background-menu | wait 4000; overlay demo; wait 1500; overlay toggle; wait 800; overlay menu background 400 300; wait 800; settle 1500; overlay shot @overlay/background-menu
+overlay-activity-widget | wait 4000; overlay demo; overlay icon app/assets/branding/gravecord/app/gravecord_256.png; wait 1500; overlay activity; overlay toggle; wait 1500; settle 1500; overlay shot @overlay/activity-widget

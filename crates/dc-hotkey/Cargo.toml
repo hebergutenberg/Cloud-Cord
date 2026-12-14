@@ -1,0 +1,36 @@
+[package]
+name = "dc-hotkey"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The X server's screen saver extension answers how long ago the user last gave input (`idle.rs`); already in the tree
+# through gpui_linux.
+# XInput 2's raw events carry keybinds on X11 (`linux.rs`).
+x11rb = { version = "0.13", features = ["screensaver", "xinput"] }
+# The GlobalShortcuts desktop portal on Wayland, over the zbus gpui_linux already links, on its async-io runtime.
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+async-channel = "2"
+async-io = "2"
+futures-lite = "2"
+anyhow.workspace = true
+tracing.workspace = true
+# ext-idle-notify-v1, how long ago the user gave input on a Wayland compositor without a D-Bus idle service (KDE,
+# wlroots, COSMIC); both already in the tree through gpui_linux.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

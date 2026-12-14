@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: gravecord Discord server
+    url: https://discord.gg/8UV9SQTtAB
+    about: Questions, help with setup and plugin talk. Please report bugs here on GitHub.

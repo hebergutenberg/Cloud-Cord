@@ -1,0 +1,4 @@
+#define RT_MANIFEST 24
+1 ICON "gravecord.ico"
+1 RT_MANIFEST "setup.manifest.xml"
+#include "version.rc"

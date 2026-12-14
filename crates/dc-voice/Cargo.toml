@@ -1,0 +1,62 @@
+[package]
+name = "dc-voice"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# Adapted from Serein's discord-voice crate (MIT OR Apache-2.0).
+
+[features]
+# The call simulator's hooks (crates/dc-callsim, capture builds): see src/sim.rs. Off in normal builds.
+sim = ["dc-media/sim"]
+
+[dependencies]
+aes-gcm.workspace = true
+chacha20poly1305.workspace = true
+cpal.workspace = true
+davey.workspace = true
+deep_filter.workspace = true
+dc-clips.workspace = true
+dc-media.workspace = true
+dc-proto.workspace = true
+dc-http.workspace = true
+dc-winaudio.workspace = true
+futures-util.workspace = true
+# JPEG for the Go Live preview thumbnail.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+ndarray.workspace = true
+openmls.workspace = true
+opus2.workspace = true
+rand.workspace = true
+realfft.workspace = true
+rtrb.workspace = true
+symphonia.workspace = true
+rustls.workspace = true
+sonora.workspace = true
+sonora-agc2.workspace = true
+sonora-simd.workspace = true
+# Not used directly: pins libDF's tract to the version it builds with.
+tract-core.workspace = true
+tract-hir.workspace = true
+tract-onnx.workspace = true
+tract-pulse.workspace = true
+serde_json.workspace = true
+socket2 = "0.6"
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# The local MLS delivery service of the video loopback test (Serein's test_mls.rs).
+openmls_basic_credential = "=0.5.0"
+openmls_rust_crypto = "=0.5.1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# PulseAudio's client (PipeWire's pulse server too): the real devices by their names, where ALSA lists "default"
+# and "pipewire".
+cpal = { workspace = true, features = ["pulseaudio"] }

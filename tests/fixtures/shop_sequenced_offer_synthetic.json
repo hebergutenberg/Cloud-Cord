@@ -1,0 +1,55 @@
+{
+  "storefront_promotions": {
+    "promotions": [
+      {
+        "id": "1500000000000000003",
+        "application_id": "1096190356233670716",
+        "name": "day 3",
+        "display_name": null,
+        "reward_type": 1,
+        "reward_status": null,
+        "reward_config": {
+          "discount": { "id": "1500000000000000200", "type": 2, "amount": 16, "fiat_enabled": true },
+          "action": null
+        },
+        "sku_ids": ["1500000000000000013"],
+        "applies_to_all_skus": false,
+        "include_bundles": false,
+        "starts_at": "2026-12-04T04:00:00+00:00",
+        "ends_at": "2026-12-04T20:00:00+00:00",
+        "redemption_ends_at": null,
+        "progress": null,
+        "tenant_metadata": {
+          "collectibles": {
+            "type": "COLLECTION_SEQUENCED_OFFER",
+            "collection_id": "1500000000000000100",
+            "position": 3,
+            "show_countdown_cta": false,
+            "countdown_position": "LEFT"
+          }
+        }
+      },
+      {
+        "id": "1500000000000000009",
+        "application_id": "1096190356233670716",
+        "reward_type": 1,
+        "starts_at": "2026-12-01T00:00:00+00:00",
+        "ends_at": "2026-12-31T00:00:00+00:00",
+        "tenant_metadata": { "collectibles": { "type": "TARGETED_OFFER" } }
+      }
+    ]
+  },
+  "sequenced_offers": {
+    "collection_id": "1500000000000000100",
+    "starts_at": "2026-12-02T20:00:00+00:00",
+    "ends_at": "2026-12-14T20:00:00+00:00",
+    "help_center_article_id": "123",
+    "promotions": [
+      { "position": 1, "card_shape": "SMALL_SQUARE", "assets": { "locked": "https://cdn.example/1/locked.png", "hint": "https://cdn.example/1/hint.png" } },
+      { "position": 2, "card_shape": "TALL", "assets": { "locked": "https://cdn.example/2/locked.png", "hint": "https://cdn.example/2/hint.png" } },
+      { "position": 3, "card_shape": "SMALL_SQUARE", "assets": { "locked": "https://cdn.example/3/locked.png", "hint": "https://cdn.example/3/hint.png", "idle_animation": "https://cdn.example/3/idle.webp", "reveal_animation": "https://cdn.example/3/reveal.webp" } },
+      { "position": 5, "card_shape": "LARGE_SQUARE", "assets": { "locked": "https://cdn.example/5/locked.png", "hint": "https://cdn.example/5/hint.png" } },
+      { "position": 4, "card_shape": "WIDE", "assets": { "locked": "https://cdn.example/4/locked.png", "hint": "https://cdn.example/4/hint.png" } }
+    ]
+  }
+}

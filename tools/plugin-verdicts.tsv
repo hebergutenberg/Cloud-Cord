@@ -1,0 +1,32 @@
+# Verdicts for the Equicord/Vencord plugins outside the 2026-09-21 backup: name, port|native|n/a, usefulness 1-5
+# (ports only), what the user gets and how gravecord gives it / where it is native / why nothing applies.
+# Read by tools/gen-plugins-md.py; a plugin moves to the PORTED table of the generator once it is built.
+AdvancedPermissions	native	-	Channel permission settings (app/src/ui/channel_settings.rs) and server role permissions (app/src/ui/server_role_editor.rs) always display full advanced permissions without a simplified permissions card.
+AlwaysExpandRoles	native	-	Profile popouts and modals (profile_other.rs, full_profile.rs) already display all member role chips without a collapse toggle or chevron.
+BlockKrisp	n/a	-	Stops the Krisp noise module from loading (privacy); gravecord has no Krisp module at all, the "Krisp" choice in voice settings is local DeepFilterNet, so there is nothing to block.
+ConsoleJanitor	n/a	-	Silences Discord's console loggers and the Spotify logger that leaks a token into the devtools console; gravecord has no devtools console or JS loggers.
+ConsoleShortcuts	n/a	-	Adds short aliases on window for the devtools console (webpack finders and stores); a dev tool for the mod, gravecord has no JS window or console.
+DevCompanion	n/a	-	Dev tool for the mod itself: a websocket (port 8485) to the Vencord Companion VS Code extension to extract, diff and test webpack modules and patches. gravecord has no webpack or patch system.
+DirectFileDownload	native	-	An attachment's Download item already saves straight into the Downloads folder without a browser: app/src/ui/file_actions.rs (download_attachment, attachment_downloaded toast), plus download_all.rs for DownloadAllAttachments.
+ElementHighlighter	n/a	-	Dev tool: highlights the hovered DOM element and shows its CSS classes, id, font, padding, margin, border radius, position and display. gravecord has no DOM or CSS.
+F8Break	n/a	-	Dev tool: runs a debugger statement when F8 is pressed with DevTools open. gravecord has no Chrome devtools.
+FakeNitro	port	4	Without Nitro you can still use custom emojis and stickers anywhere: they are sent as image links (sized, optionally as hyperlinks with a label, optionally without the embed permission check) and shown back as the real emoji or sticker; stream quality bypass too. gravecord has the send path (send_policy.rs) and renderers (emoji_popout.rs, stickers.rs), so it rewrites the outgoing text and the link rendering. Keys: enableEmojiBypass, emojiSize, transformEmojis, enableStickerBypass, stickerSize, transformStickers, transformCompoundSentence, enableStreamQualityBypass, useStickerHyperLinks, useEmojiHyperLinks, hyperLinkText, disableEmbedPermissionCheck. Needs base: the emoji and sticker pickers must stop locking those items while the plugin is on (NoNitroUpsell exists).
+FixDiscordCss	n/a	-	Web-only: deletes a CSS rule (:has(.gameOption_)) that makes the browser style engine lag. gravecord has no CSS. Required (always on) in Vencord.
+IconViewer	n/a	-	Dev tool: a settings tab that previews Discord's web icon components found through webpack. gravecord draws its own icons natively and has no component registry.
+MutedServersActivityBadge	port	1	Keeps the unread badge of a muted server on the server rail instead of hiding it, in gravecord's server list drawing (ui.rs). No settings.
+NeverPausePreviews	n/a	-	Stops the web client from pausing in-call stream previews when the window loses focus; gravecord's native stream tiles have no visibility-based pause, so there is nothing to prevent.
+NoMaskedUrlPaste	native	-	Pasting a link over selected text never makes a masked link here: ui/paste.rs `paste_clipboard_item` leaves text to the field, which inserts it as typed in place of the selection (editor.rs), which is what the plugin forces.
+NoMiddleClickPaste	n/a	-	Disables the Linux-only middle-click paste of the primary selection; gravecord is a Windows client where middle click does not paste, so there is nothing to disable.
+NoOnboardingDelay	native	-	The server onboarding questionnaire modal (member_onboarding.rs) enables Next immediately with no 3-second countdown lock.
+OrbolayBridge	n/a	-	Pure websocket bridge (setting port, 6888) that streams Discord voice and message state to the external Orbolay overlay app; the user gets nothing without that third-party app, and gravecord has its own native state and overlay path.
+ProfileCollectionsAPI	n/a	-	Internal API so other plugins can add collection sections to the profile panel; nothing user-visible by itself. Ports that need such a section add it in their own code.
+ShowResourceChannels	native	-	Shows the channels hidden behind the server Resources entry in the channel list. gravecord's channel list and dc-state never hide resource channels or check the IS_GUILD_RESOURCE_CHANNEL flag (1 << 7), so resource channels are always listed directly.
+SurfaceClassesAPI	n/a	-	Client-mod plumbing: adds data attributes and CSS class props to Discord layout surfaces so themes can target them; gravecord has no DOM or CSS to style.
+ThemeLibrary	n/a	-	Browses and installs community CSS themes from a web library. gravecord has no CSS injection; its own theme tokens and custom themes (client_theme.rs, custom_theme.rs) cannot take CSS themes.
+TriviaAI	port	1	Message menu entry Answer With AI sends the message text (and optionally images) to an AI API with the user's own key and shows the answer as a local note under the message. Keep it off by default; needs an API key setting and a local-only message annotation.
+UserpluginInstaller	n/a	-	Installs Equicord userplugins (git-cloned JS source) from a channel button; gravecord plugins are compiled in Rust, so there is nothing to install or update at runtime.
+VesktopPatches	n/a	-	Fixes for the Vesktop and Equibop Electron shells (title bar, Wayland, tray); gravecord is not those shells.
+WebpackTarball	n/a	-	A developer tool that exports Discord webpack modules as a tarball for mod authors; gravecord has no webpack.
+WebPWA	n/a	-	Makes the Discord web app installable as a PWA; gravecord is already a native installed app.
+WebRichPresence	native	-	gravecord detects games and takes local RPC activity itself (ui/running_games.rs, dc_rpc), which is what this plugin adds to Discord Web through arRPC.
+WebScreenShare	native	-	gravecord's own Go Live flow (ui/go_live.rs) offers the resolution, frame rate and audio choices the plugin adds to the browser's screen share; the content hint is a browser WebRTC flag with no counterpart.

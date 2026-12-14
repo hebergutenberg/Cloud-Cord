@@ -1,0 +1,73 @@
+name: comment-guard
+
+# Removes issue and pull request comments that tell readers to run a remote script (the "paste this into
+# PowerShell" pattern used to spread malware), as soon as they are posted. Comments by the repository owner,
+# members and collaborators are never touched. The author's login is kept in a short-lived artifact so the
+# account can be blocked.
+
+on:
+  issue_comment:
+    types: [created, edited]
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: comment-guard-${{ github.event.comment.id || github.event.issue.number }}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: scan
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const RULES = [
+              /\b(iex|invoke-expression)\b/i,
+              /\b(irm|iwr|invoke-restmethod|invoke-webrequest)\b[^\n]{0,200}\|\s*(iex|invoke-expression|&)/i,
+              /\b(irm|iwr)\s*\(/i,
+              /\bpowershell(\.exe)?\b[^\n]{0,120}\s-(e|ec|en|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}/i,
+              /frombase64string/i,
+              /\bmshta(\.exe)?\b/i,
+              /\bcertutil(\.exe)?\b[^\n]{0,80}-urlcache/i,
+              /\bbitsadmin(\.exe)?\b[^\n]{0,80}\/transfer/i,
+              /\b(curl|wget)\b[^\n]{0,200}\|\s*(sudo\s+)?(ba|z|da)?sh\b/i,
+              /\bstart-process\b[^\n]{0,200}https?:\/\//i,
+              /\brundll32(\.exe)?\b[^\n]{0,120}(https?:|\\\\)/i,
+            ];
+            const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+            const { owner, repo } = context.repo;
+            const ev = context.payload;
+            const isComment = context.eventName === 'issue_comment';
+            const item = isComment ? ev.comment : ev.issue;
+            if (!item || TRUSTED.has(item.author_association)) return;
+            const body = (isComment ? item.body : `${item.title}\n${item.body || ''}`) || '';
+            const hit = RULES.findIndex((r) => r.test(body));
+            if (hit < 0) return;
+            const login = item.user.login;
+            if (isComment) {
+              await github.rest.issues.deleteComment({ owner, repo, comment_id: item.id });
+            } else {
+              const number = item.number;
+              await github.rest.issues.update({
+                owner, repo, issue_number: number,
+                title: 'Removed: malicious content',
+                body: 'This issue was removed automatically because it told readers to run a remote script.',
+                state: 'closed', state_reason: 'not_planned',
+              });
+              await github.rest.issues.lock({ owner, repo, issue_number: number, lock_reason: 'spam' });
+            }
+            await core.summary.addRaw(`Removed ${isComment ? 'comment' : 'issue'} by ${login} (rule ${hit}).`).write();
+            require('fs').writeFileSync('flagged.json', JSON.stringify({ login, kind: isComment ? 'comment' : 'issue', rule: hit }));
+            core.setOutput('flagged', 'true');
+      - if: steps.scan.outputs.flagged == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: flagged
+          path: flagged.json
+          retention-days: 7

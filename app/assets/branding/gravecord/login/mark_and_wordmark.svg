@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 44">
+  <defs>
+    <linearGradient id="ccG" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="40" height="40" rx="10" fill="#0F172A"/>
+  <path d="M31 29H13c-3.8 0-6.8-3.1-6.8-6.9 0-3.5 2.6-6.3 5.9-6.8C13.2 12 16.4 9.6 20 9.6c4.7 0 8.5 3.8 8.5 8.5 0 .4 0 .8-.1 1.1 2.8.6 4.9 3 4.9 5.9 0 2.1-1.7 3.9-3.9 3.9z" fill="url(#ccG)"/>
+  <text x="54" y="31" font-family="Segoe UI, Inter, sans-serif" font-size="26" font-weight="800" fill="#F8FAFC" letter-spacing="-0.5">Cloud<tspan fill="#38BDF8">Cord</tspan></text>
+</svg>

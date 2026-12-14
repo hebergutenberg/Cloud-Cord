@@ -1,0 +1,9 @@
+{
+  "update-splash": { "class": "", "tag": "DIV", "attribute": "id", "value": "splash" },
+  "update-splash-inner": { "class": "splash-inner" },
+  "update-splash-image": { "class": "", "tag": "IMG", "ancestor": "splash-inner" },
+  "update-splash-status": { "class": "splash-status" },
+  "update-splash-placeholder": { "class": "progress-placeholder" },
+  "update-splash-progress": { "class": "splash-progress" },
+  "update-splash-progress-bar": { "class": "progress-bar" }
+}

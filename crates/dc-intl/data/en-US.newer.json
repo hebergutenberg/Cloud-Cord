@@ -1,0 +1,88 @@
+{
+  "build": "web 685495 (live, 2026-12-04), en-US catalog chunk 8324213a81a1208d.js",
+  "messages": {
+    "a05zGh": [
+      "Daily deals"
+    ],
+    "vaqebJ": [
+      "Learn more about daily deals"
+    ],
+    "kJSKt+": [
+      "View all days"
+    ],
+    "4AE45b": [
+      "Claim today’s deal while you can!"
+    ],
+    "vEZeL1": [
+      "Shop the Deal"
+    ],
+    "1PdKvg": [
+      "Reveal the deal!"
+    ],
+    "zzDQv3": [
+      "Reveal the deal for day ",
+      [
+        1,
+        "day"
+      ]
+    ],
+    "GwQvTT": [
+      "Reveal on ",
+      [
+        1,
+        "date"
+      ]
+    ],
+    "jz3aVY": [
+      "Day ",
+      [
+        1,
+        "day"
+      ],
+      ", locked. Reveal on ",
+      [
+        1,
+        "date"
+      ]
+    ],
+    "EeYnVZ": [
+      "Day ",
+      [
+        1,
+        "day"
+      ],
+      ", locked"
+    ],
+    "LoVrW5": [
+      "Day ",
+      [
+        1,
+        "day"
+      ],
+      ": Collected!"
+    ],
+    "st59ZX": [
+      [
+        1,
+        "collectibleTitle"
+      ],
+      " has been added to your collection. Come back for tomorrow’s deal!"
+    ],
+    "dg31oj": [
+      "12 Days of Discord"
+    ],
+    "ibsiKg": [
+      "Get ",
+      [
+        2,
+        "percent"
+      ],
+      "% off ",
+      [
+        1,
+        "collectionName"
+      ],
+      " items, applied at checkout"
+    ]
+  }
+}
