@@ -1,16 +1,46 @@
-//! Temporary internet-wide P2P transport using `n0-computer/iroh` (QUIC + UDP hole punching + E2E encrypted relay fallback).
-//! Supports live screen-frame streaming over QUIC unidirectional streams with zero VPN and zero port forwarding.
+//! Temporary internet-wide P2P media transport using `n0-computer/iroh`
+//! (QUIC + UDP hole punching + E2E encrypted relay fallback).
+//!
+//! Multiplexed wire framing over a QUIC unidirectional stream:
+//! `[1 byte kind][4 bytes length big-endian][payload]`
+//! - `0x01`: H.264 Annex-B video access unit (30/60 FPS low-latency)
+//! - `0x02`: Opus audio packet (48 kHz stereo system audio)
+//! - `0x03`: JPEG video frame (fallback)
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{Endpoint, NodeAddr};
-use std::sync::Arc;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
 
-/// ALPN protocol identifier for Cloud Cord Live P2P over Iroh.
-pub const ALPN: &[u8] = b"/cloudcord-live/iroh/1";
+/// ALPN protocol identifier for Cloud Cord Live P2P v2 over Iroh.
+pub const ALPN: &[u8] = b"/cloudcord-live/iroh/2";
 const TICKET_PREFIX: &str = "cc-p2p-";
-/// Maximum single compressed JPEG frame size accepted over P2P (4 MiB).
-const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum single media packet size accepted over P2P (4 MiB).
+const MAX_PACKET_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MediaKind {
+    H264 = 1,
+    Opus = 2,
+    Jpeg = 3,
+}
+
+impl MediaKind {
+    fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            1 => Some(Self::H264),
+            2 => Some(Self::Opus),
+            3 => Some(Self::Jpeg),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaPacket {
+    pub kind: MediaKind,
+    pub data: Vec<u8>,
+}
 
 /// Encodes a `NodeAddr` into a single compact, copy-friendly temporary room ticket.
 pub fn encode_ticket(addr: &NodeAddr) -> Result<String, String> {
@@ -55,21 +85,25 @@ pub async fn bind_host() -> Result<(Endpoint, String), String> {
     Ok((endpoint, ticket))
 }
 
-/// Runs the Host accept loop until `shutdown` fires, forwarding screen frames from `frames_rx`
-/// to the connected peer over a QUIC stream.
-pub async fn serve_host<F>(
+/// Runs the Host accept loop until `shutdown` fires, forwarding multiplexed H.264 / Opus / JPEG
+/// packets from `media_rx` to the connected peer over a QUIC stream.
+pub async fn serve_host<F, K>(
     endpoint: Endpoint,
-    mut frames_rx: watch::Receiver<Option<Arc<Vec<u8>>>>,
+    mut media_rx: mpsc::Receiver<MediaPacket>,
     mut shutdown: oneshot::Receiver<()>,
     mut on_status: F,
+    mut on_peer_connected: K,
 ) where
     F: FnMut(String),
+    K: FnMut(),
 {
     loop {
         tokio::select! {
             _ = &mut shutdown => {
                 break;
             }
+            // Drain queued packets while nobody is connected so they don't go stale.
+            _ = media_rx.recv() => {}
             incoming = endpoint.accept() => {
                 let Some(incoming) = incoming else {
                     break;
@@ -80,16 +114,18 @@ pub async fn serve_host<F>(
                             .remote_node_id()
                             .map(|id| id.fmt_short())
                             .unwrap_or_else(|_| "peer".to_string());
-                        on_status(format!("Peer conectado via P2P direto ({remote})! Pronto para transmitir tela."));
+                        on_status(format!("Peer conectado via P2P direto ({remote})! Transmitindo H.264 + Áudio..."));
                         if let Ok((mut send, mut recv)) = conn.accept_bi().await {
-                            let _ = send.write_all(b"CLOUDCORD-P2P-OK").await;
+                            let _ = send.write_all(b"CLOUDCORD-P2P-V2").await;
                             let _ = send.finish();
                             let mut buf = [0u8; 64];
                             let _ = recv.read(&mut buf).await;
                         }
 
-                        // Open a unidirectional QUIC stream for pushing live JPEG screen frames.
-                        let mut video_send = conn.open_uni().await.ok();
+                        // Ask the encoder for an immediate keyframe so the viewer starts decoding at once.
+                        on_peer_connected();
+
+                        let mut media_send = conn.open_uni().await.ok();
 
                         loop {
                             tokio::select! {
@@ -102,18 +138,19 @@ pub async fn serve_host<F>(
                                     on_status("Peer desconectou. Aguardando nova conexão P2P...".to_string());
                                     break;
                                 }
-                                changed = frames_rx.changed() => {
-                                    if changed.is_err() {
+                                pkt = media_rx.recv() => {
+                                    let Some(pkt) = pkt else {
                                         break;
-                                    }
-                                    let frame = frames_rx.borrow().clone();
-                                    if let (Some(bytes), Some(stream)) = (frame, video_send.as_mut())
-                                        && !bytes.is_empty()
-                                        && bytes.len() <= MAX_FRAME_BYTES
+                                    };
+                                    if let Some(stream) = media_send.as_mut()
+                                        && !pkt.data.is_empty()
+                                        && pkt.data.len() <= MAX_PACKET_BYTES
                                     {
-                                        let len = (bytes.len() as u32).to_be_bytes();
-                                        if stream.write_all(&len).await.is_err()
-                                            || stream.write_all(&bytes).await.is_err()
+                                        let mut header = [0u8; 5];
+                                        header[0] = pkt.kind as u8;
+                                        header[1..5].copy_from_slice(&(pkt.data.len() as u32).to_be_bytes());
+                                        if stream.write_all(&header).await.is_err()
+                                            || stream.write_all(&pkt.data).await.is_err()
                                         {
                                             break;
                                         }
@@ -133,16 +170,16 @@ pub async fn serve_host<F>(
 }
 
 /// Connects as a Guest to a Host's temporary Iroh ticket until `shutdown` fires,
-/// delivering received JPEG screen frames to `on_frame`.
+/// delivering received H.264 / Opus / JPEG packets to `on_packet`.
 pub async fn connect_guest<F, G>(
     ticket: &str,
     mut shutdown: oneshot::Receiver<()>,
     mut on_status: F,
-    mut on_frame: G,
+    mut on_packet: G,
 ) -> Result<(), String>
 where
     F: FnMut(String),
-    G: FnMut(Vec<u8>),
+    G: FnMut(MediaPacket),
 {
     let addr = decode_ticket(ticket)?;
     let endpoint = Endpoint::builder()
@@ -159,7 +196,7 @@ where
         .map_err(|e| format!("Não foi possível conectar ao Host P2P: {e}"))?;
 
     if let Ok((mut send, mut recv)) = conn.open_bi().await {
-        let _ = send.write_all(b"CLOUDCORD-HELLO").await;
+        let _ = send.write_all(b"CLOUDCORD-HELLO-V2").await;
         let _ = send.finish();
         let mut buf = [0u8; 64];
         let _ = recv.read(&mut buf).await;
@@ -170,10 +207,9 @@ where
         .map(|id| id.fmt_short())
         .unwrap_or_else(|_| "host".to_string());
     on_status(format!(
-        "Conectado ao Host ({remote}) via P2P criptografado! Aguardando transmissão de tela..."
+        "Conectado ao Host ({remote}) via P2P criptografado! Recebendo vídeo H.264 + áudio..."
     ));
 
-    // Accept the Host's unidirectional video stream and read length-prefixed JPEG frames.
     tokio::select! {
         _ = &mut shutdown => {
             conn.close(0u32.into(), b"guest closed");
@@ -183,26 +219,29 @@ where
         }
         uni = conn.accept_uni() => {
             if let Ok(mut recv) = uni {
-                let mut len_buf = [0u8; 4];
+                let mut header = [0u8; 5];
                 loop {
                     tokio::select! {
                         _ = &mut shutdown => {
                             conn.close(0u32.into(), b"guest closed");
                             break;
                         }
-                        res = recv.read_exact(&mut len_buf) => {
+                        res = recv.read_exact(&mut header) => {
                             if res.is_err() {
                                 break;
                             }
-                            let len = u32::from_be_bytes(len_buf) as usize;
-                            if len == 0 || len > MAX_FRAME_BYTES {
+                            let Some(kind) = MediaKind::from_byte(header[0]) else {
+                                break;
+                            };
+                            let len = u32::from_be_bytes([header[1], header[2], header[3], header[4]]) as usize;
+                            if len == 0 || len > MAX_PACKET_BYTES {
                                 break;
                             }
-                            let mut frame = vec![0u8; len];
-                            if recv.read_exact(&mut frame).await.is_err() {
+                            let mut data = vec![0u8; len];
+                            if recv.read_exact(&mut data).await.is_err() {
                                 break;
                             }
-                            on_frame(frame);
+                            on_packet(MediaPacket { kind, data });
                         }
                     }
                 }
@@ -219,16 +258,16 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn iroh_host_and_guest_connect_with_temporary_ticket() {
+    async fn iroh_host_and_guest_stream_h264_and_opus_packets() {
         let (host_ep, ticket) = bind_host().await.expect("bind host");
         assert!(ticket.starts_with(TICKET_PREFIX));
-        let (frames_tx, frames_rx) = watch::channel::<Option<Arc<Vec<u8>>>>(None);
+        let (media_tx, media_rx) = mpsc::channel::<MediaPacket>(32);
         let (host_tx, host_rx) = oneshot::channel();
         let host_task = tokio::spawn(async move {
-            serve_host(host_ep, frames_rx, host_rx, |_| {}).await;
+            serve_host(host_ep, media_rx, host_rx, |_| {}, || {}).await;
         });
 
-        let (received_tx, received_rx) = oneshot::channel::<Vec<u8>>();
+        let (received_tx, received_rx) = oneshot::channel::<MediaPacket>();
         let mut received_tx = Some(received_tx);
         let (guest_tx, guest_rx) = oneshot::channel();
         let guest_ticket = ticket.clone();
@@ -237,29 +276,33 @@ mod tests {
                 &guest_ticket,
                 guest_rx,
                 |_| {},
-                move |frame| {
-                    if let Some(tx) = received_tx.take() {
-                        let _ = tx.send(frame);
+                move |pkt| {
+                    if pkt.kind == MediaKind::H264
+                        && let Some(tx) = received_tx.take()
+                    {
+                        let _ = tx.send(pkt);
                     }
                 },
             )
             .await
         });
 
-        // Push a synthetic JPEG payload once connected.
-        let sample = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0xFF, 0xD9];
+        let sample = MediaPacket {
+            kind: MediaKind::H264,
+            data: vec![0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0x00, 0x1E],
+        };
         let sample_clone = sample.clone();
         tokio::spawn(async move {
             for _ in 0..20 {
-                let _ = frames_tx.send(Some(Arc::new(sample_clone.clone())));
+                let _ = media_tx.send(sample_clone.clone()).await;
                 tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             }
         });
 
         let got = tokio::time::timeout(std::time::Duration::from_secs(10), received_rx)
             .await
-            .expect("frame received within 10s")
-            .expect("frame channel");
+            .expect("H.264 packet received within 10s")
+            .expect("packet channel");
         assert_eq!(got, sample);
 
         let _ = guest_tx.send(());

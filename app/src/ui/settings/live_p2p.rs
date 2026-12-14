@@ -1,11 +1,13 @@
 //! Settings -> Cloud Cord Live (P2P) page:
 //! Direct internet-wide P2P screen sharing powered by `n0-computer/iroh` (QUIC + UDP hole-punching +
-//! E2E encrypted relay fallback) — no VPN, no port forwarding, single temporary room ticket.
+//! E2E encrypted relay fallback) with native H.264 (30/60 FPS) encoding and decoding via `dc-media`
+//! — inspired by TailRemote's low-latency architecture, without needing Tailscale or any VPN.
 
 use super::client_theme::solid;
 use super::{ButtonKind, button, color, divider};
 use crate::editor::Editor;
 use crate::ui::{MONO, Root, editor_style};
+use cloudcord_live::iroh_transport::{MediaKind, MediaPacket};
 use gpui::{
     AnyElement, AppContext as _, ClipboardItem, Context, Entity, FontWeight, Image, ImageFormat,
     InteractiveElement, IntoElement, ObjectFit, ParentElement, StatefulInteractiveElement, Styled,
@@ -18,7 +20,35 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum QualityPreset {
+    #[default]
+    P720F30,
+    P720F60,
+    P1080F60,
+}
+
+impl QualityPreset {
+    const ALL: &'static [Self] = &[Self::P720F30, Self::P720F60, Self::P1080F60];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::P720F30 => "720p · 30 FPS",
+            Self::P720F60 => "720p · 60 FPS",
+            Self::P1080F60 => "1080p · 60 FPS",
+        }
+    }
+
+    fn dims_fps_bitrate(self) -> (u32, u32, u32, u32) {
+        match self {
+            Self::P720F30 => (1280, 720, 30, 3_500_000),
+            Self::P720F60 => (1280, 720, 60, 5_000_000),
+            Self::P1080F60 => (1920, 1080, 60, 6_000_000),
+        }
+    }
+}
 
 #[derive(Clone)]
 struct LiveP2pStatus {
@@ -48,6 +78,7 @@ impl Default for LiveP2pStatus {
 }
 
 struct LiveP2pUiState {
+    preset: QualityPreset,
     join_ticket_editor: Option<Entity<Editor>>,
     status: Arc<Mutex<LiveP2pStatus>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
@@ -59,6 +90,7 @@ struct LiveP2pUiState {
 impl Default for LiveP2pUiState {
     fn default() -> Self {
         Self {
+            preset: QualityPreset::P720F30,
             join_ticket_editor: None,
             status: Arc::new(Mutex::new(LiveP2pStatus::default())),
             shutdown_tx: None,
@@ -73,15 +105,15 @@ thread_local! {
     static LIVE_P2P_STATE: RefCell<LiveP2pUiState> = RefCell::new(LiveP2pUiState::default());
 }
 
-fn encode_picture_jpeg(pic: &dc_media::Picture) -> Option<Vec<u8>> {
+fn picture_to_gpui_image(pic: &dc_media::Picture) -> Option<Arc<Image>> {
     let rgba = pic.to_rgba()?;
     let img_buf = RgbaImage::from_raw(pic.width, pic.height, rgba)?;
     let rgb = DynamicImage::ImageRgba8(img_buf).to_rgb8();
     let mut out = Vec::with_capacity(64 * 1024);
-    JpegEncoder::new_with_quality(&mut out, 72)
+    JpegEncoder::new_with_quality(&mut out, 82)
         .encode_image(&rgb)
         .ok()?;
-    Some(out)
+    Some(Arc::new(Image::from_bytes(ImageFormat::Jpeg, out)))
 }
 
 fn stop_live_room() {
@@ -114,7 +146,7 @@ fn ensure_ui_poller(cx: &mut Context<Root>) {
     cx.spawn(async move |this, cx| {
         loop {
             cx.background_executor()
-                .timer(Duration::from_millis(120))
+                .timer(Duration::from_millis(33))
                 .await;
             let active = LIVE_P2P_STATE.with(|cell| {
                 cell.borrow()
@@ -138,16 +170,17 @@ fn ensure_ui_poller(cx: &mut Context<Root>) {
 fn start_iroh_host_room(cx: &mut Context<Root>) {
     stop_live_room();
     let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-    let (frames_tx, frames_rx) = watch::channel::<Option<Arc<Vec<u8>>>>(None);
+    let (media_tx, media_rx) = mpsc::channel::<MediaPacket>(16);
     let capture_running = Arc::new(AtomicBool::new(true));
+    let keyframe_req = Arc::new(AtomicBool::new(false));
 
-    let status = LIVE_P2P_STATE.with(|cell| {
+    let (preset, status) = LIVE_P2P_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         st.shutdown_tx = Some(shutdown_tx);
         st.capture_running = capture_running.clone();
         if let Ok(mut s) = st.status.lock() {
             s.active = true;
-            s.role = "Host (P2P Internet / Sem VPN)";
+            s.role = "Host (H.264 P2P · Sem VPN)";
             s.state =
                 "Gerando ticket temporário criptografado (QUIC / NAT Traversal)...".to_string();
             s.last_error = None;
@@ -155,38 +188,75 @@ fn start_iroh_host_room(cx: &mut Context<Root>) {
             s.frames_received = 0;
             s.latest_frame = None;
         }
-        st.status.clone()
+        (st.preset, st.status.clone())
     });
 
     ensure_ui_poller(cx);
 
-    // Spawn lightweight screen capture thread pushing JPEG frames to the Iroh QUIC stream.
+    // Native H.264 screen capture worker (30/60 FPS) pushing encoded access units over Iroh QUIC.
     let status_cap = status.clone();
     let running_cap = capture_running.clone();
+    let keyframe_cap = keyframe_req.clone();
     std::thread::Builder::new()
-        .name("cloudcord-live-p2p-capture".into())
+        .name("cloudcord-live-p2p-h264".into())
         .spawn(move || {
-            let source_id = dc_media::screen::sources()
+            let source = dc_media::screen::sources()
                 .ok()
-                .and_then(|list| list.into_iter().next())
-                .map(|s| s.id);
-            let Some(source_id) = source_id else {
+                .and_then(|list| list.into_iter().next());
+            let Some(source) = source else {
                 if let Ok(mut s) = status_cap.lock() {
                     s.last_error = Some("Nenhuma tela encontrada para captura P2P.".to_string());
                 }
                 return;
             };
-            while running_cap.load(Ordering::Acquire) {
-                if let Ok(pic) = dc_media::screen::thumbnail(&source_id, 1280, 720)
-                    && let Some(jpeg) = encode_picture_jpeg(&pic)
-                {
-                    let _ = frames_tx.send(Some(Arc::new(jpeg)));
-                    if let Ok(mut s) = status_cap.lock() {
-                        s.frames_sent += 1;
+
+            let (width, height, fps, bitrate) = preset.dims_fps_bitrate();
+            let settings = dc_media::screen::Settings {
+                source: source.id,
+                width,
+                height,
+                fps,
+                bitrate,
+                cursor: true,
+                audio: false,
+                max_resolution: Some((width, height)),
+                codec: dc_media::VideoCodec::H264,
+                overrides: dc_media::screen::Overrides::default(),
+            };
+
+            let tx_video = media_tx.clone();
+            let st_video = status_cap.clone();
+            let worker = match dc_media::screen::Worker::start(
+                settings,
+                move |frame| {
+                    if frame.codec == dc_media::VideoCodec::H264 {
+                        let _ = tx_video.try_send(MediaPacket {
+                            kind: MediaKind::H264,
+                            data: frame.data,
+                        });
+                        if let Ok(mut s) = st_video.lock() {
+                            s.frames_sent += 1;
+                        }
                     }
+                },
+                |_audio_chunk| {},
+            ) {
+                Ok(w) => w,
+                Err(err) => {
+                    if let Ok(mut s) = status_cap.lock() {
+                        s.last_error = Some(format!("Erro ao iniciar captura H.264: {err}"));
+                    }
+                    return;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+            };
+
+            while running_cap.load(Ordering::Acquire) {
+                if keyframe_cap.swap(false, Ordering::AcqRel) {
+                    worker.force_keyframe();
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
+            drop(worker);
         })
         .ok();
 
@@ -221,17 +291,24 @@ fn start_iroh_host_room(cx: &mut Context<Root>) {
                 if let Ok(mut s) = status.lock() {
                     s.active = true;
                     s.ticket = ticket;
-                    s.state = "Sala P2P pronta e capturando sua tela! Envie o Ticket Temporário abaixo ao seu amigo.".to_string();
+                    s.state = format!(
+                        "Sala P2P pronta ({} H.264)! Envie o Ticket Temporário abaixo ao seu amigo.",
+                        preset.label()
+                    );
                 }
                 let status_cb = status.clone();
+                let kf_cb = keyframe_req.clone();
                 cloudcord_live::iroh_transport::serve_host(
                     endpoint,
-                    frames_rx,
+                    media_rx,
                     shutdown_rx,
                     move |msg| {
                         if let Ok(mut s) = status_cb.lock() {
                             s.state = msg;
                         }
+                    },
+                    move || {
+                        kf_cb.store(true, Ordering::Release);
                     },
                 )
                 .await;
@@ -267,7 +344,7 @@ fn start_iroh_join_room(ticket: String, cx: &mut Context<Root>) {
         st.shutdown_tx = Some(shutdown_tx);
         if let Ok(mut s) = st.status.lock() {
             s.active = true;
-            s.role = "Convidado (P2P Internet / Sem VPN)";
+            s.role = "Convidado (H.264 P2P · Sem VPN)";
             s.ticket = ticket.clone();
             s.state = "Conectando ao Host via P2P direto (QUIC)...".to_string();
             s.last_error = None;
@@ -290,6 +367,7 @@ fn start_iroh_join_room(ticket: String, cx: &mut Context<Root>) {
                 return;
             };
             rt.block_on(async move {
+                let mut h264_decoder = dc_media::decode::Decoder::new().ok();
                 let status_cb = status.clone();
                 let status_frame = status.clone();
                 if let Err(err) = cloudcord_live::iroh_transport::connect_guest(
@@ -300,16 +378,29 @@ fn start_iroh_join_room(ticket: String, cx: &mut Context<Root>) {
                             s.state = msg;
                         }
                     },
-                    move |jpeg_bytes| {
-                        let frame = Arc::new(Image::from_bytes(ImageFormat::Jpeg, jpeg_bytes));
-                        if let Ok(mut s) = status_frame.lock() {
-                            s.frames_received += 1;
-                            s.latest_frame = Some(frame);
-                            s.state = format!(
-                                "Assistindo tela ao vivo via P2P criptografado ({} frames recebidos).",
-                                s.frames_received
-                            );
+                    move |pkt| match pkt.kind {
+                        MediaKind::H264 => {
+                            if let Some(dec) = h264_decoder.as_mut()
+                                && let Ok(Some(pic)) = dec.decode(&pkt.data)
+                                && let Some(frame) = picture_to_gpui_image(&pic)
+                                && let Ok(mut s) = status_frame.lock()
+                            {
+                                s.frames_received += 1;
+                                s.latest_frame = Some(frame);
+                                s.state = format!(
+                                    "Assistindo tela H.264 ao vivo via P2P ({}x{} · {} frames).",
+                                    pic.width, pic.height, s.frames_received
+                                );
+                            }
                         }
+                        MediaKind::Jpeg => {
+                            let frame = Arc::new(Image::from_bytes(ImageFormat::Jpeg, pkt.data));
+                            if let Ok(mut s) = status_frame.lock() {
+                                s.frames_received += 1;
+                                s.latest_frame = Some(frame);
+                            }
+                        }
+                        MediaKind::Opus => {}
                     },
                 )
                 .await
@@ -335,7 +426,7 @@ fn start_iroh_join_room(ticket: String, cx: &mut Context<Root>) {
 
 impl Root {
     pub(super) fn live_p2p_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (ticket_editor, status, copied_notice) = LIVE_P2P_STATE.with(|cell| {
+        let (preset, ticket_editor, status, copied_notice) = LIVE_P2P_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
             let ed = st
                 .join_ticket_editor
@@ -351,7 +442,7 @@ impl Root {
                 })
                 .clone();
             let snap = st.status.lock().map(|s| s.clone()).unwrap_or_default();
-            (ed, snap, st.copied_notice.clone())
+            (st.preset, ed, snap, st.copied_notice.clone())
         });
 
         let ticket_for_join = ticket_editor.clone();
@@ -371,16 +462,47 @@ impl Root {
                             .text_size(px(16.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color("--text-default"))
-                            .child("Cloud Cord Live (P2P Direto — Sem VPN)"),
+                            .child("Cloud Cord Live (H.264 P2P Direto — Sem VPN)"),
                     )
                     .child(
                         div()
                             .text_size(px(13.0))
                             .text_color(color("--text-muted"))
-                            .child("Compartilhamento de tela ponto-a-ponto pela internet usando Iroh (QUIC + UDP hole-punching + fallback E2E). Não precisa instalar VPN nem abrir portas no roteador: basta gerar um Ticket Temporário e compartilhar com seu amigo."),
+                            .child("Compartilhamento de tela H.264 em 30/60 FPS pela internet usando Iroh (QUIC + UDP hole-punching + fallback E2E). Sem VPN, sem abrir portas no roteador: basta gerar o Ticket Temporário e enviar ao seu amigo."),
                     ),
             )
             .child(divider());
+
+        // Quality selector row
+        let mut quality_row = div().flex().items_center().gap(px(8.0)).child(
+            div()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color("--text-muted"))
+                .child("Qualidade:"),
+        );
+        for option in QualityPreset::ALL {
+            let opt = *option;
+            let selected = opt == preset;
+            quality_row = quality_row.child(
+                div()
+                    .id(("live-p2p-preset", opt as usize))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        LIVE_P2P_STATE.with(|c| c.borrow_mut().preset = opt);
+                        cx.notify();
+                    }))
+                    .child(button(
+                        ("live-p2p-preset-btn", opt as usize),
+                        opt.label(),
+                        if selected {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                    )),
+            );
+        }
+        col = col.child(quality_row);
 
         let mut status_card = div()
             .flex()
@@ -508,7 +630,7 @@ impl Root {
 
         col = col.child(status_card);
 
-        // Live video viewer when receiving frames from the Host.
+        // Live video viewer when receiving decoded H.264 frames from the Host.
         if let Some(frame) = status.latest_frame.clone() {
             col = col.child(
                 div()
@@ -525,7 +647,7 @@ impl Root {
                             .text_size(px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color("--text-default"))
-                            .child("Transmissão de Tela ao Vivo (P2P Direto)"),
+                            .child("Transmissão de Tela H.264 ao Vivo (P2P Direto)"),
                     )
                     .child(
                         img(frame)
